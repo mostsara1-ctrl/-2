@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>تطبيق مدرستي الصغيرة - نسخة الهاتف</title>
+    <style>
+        /* CSS - تنسيق مرن وشامل */
+        body {
+            font-family: 'Arial', sans-serif;
+            background: #eef2f3; margin: 0; 
+            display: flex; justify-content: center; align-items: flex-start; 
+            min-height: 100vh; overflow-y: auto; /* يسمح بالنزول للأسفل */
+            padding: 10px; box-sizing: border-box;
+        }
+        .app-container {
+            background: white; padding: 15px; border-radius: 25px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.1); text-align: center; 
+            width: 100%; max-width: 360px; /* عرض مناسب لكل الشاشات */
+            margin-bottom: 20px;
+        }
+        header h1 { margin: 0; color: #4ecdc4; font-size: 24px; }
+        header p { margin: 5px 0; font-size: 14px; }
+
+        .canvas-area {
+            position: relative; width: 300px; height: 380px; margin: 10px auto;
+            background: #fff; border: 3px solid #4ecdc4; border-radius: 20px;
+            overflow: hidden; touch-action: none;
+        }
+        #paintCanvas { position: absolute; top: 0; left: 0; z-index: 10; width: 100%; height: 100%; }
+        
+        .letter-bg {
+            position: absolute; top: 0; left: 0; width: 100%; height: 70%;
+            display: flex; justify-content: center; align-items: center;
+            font-size: 220px; color: #f5f5f5; z-index: 5; user-select: none;
+        }
+        .word-box {
+            position: absolute; bottom: 10px; width: 100%;
+            display: flex; flex-direction: column; align-items: center;
+            z-index: 15; cursor: pointer;
+        }
+        .word-emoji { font-size: 40px; }
+        .word-text { font-size: 26px; font-weight: bold; color: #2d3436; }
+
+        .diacritic-overlay {
+            position: absolute; width: 100%; text-align: center; font-size: 60px; 
+            color: #ff4757; z-index: 6; pointer-events: none; top: 30px;
+        }
+
+        .diacritics-bar { display: flex; justify-content: center; gap: 8px; margin-bottom: 10px; }
+        .btn-dia { font-size: 18px; padding: 5px 12px; border-radius: 10px; cursor: pointer; border: 1px solid #ddd; background: #fff; }
+
+        .controls { display: flex; flex-direction: column; gap: 8px; }
+        .nav-buttons, .action-buttons { display: flex; justify-content: center; gap: 5px; }
+        
+        button { padding: 10px; border: none; border-radius: 10px; font-weight: bold; cursor: pointer; font-size: 14px; }
+        .btn-nav { background: #ff9f43; color: white; flex: 1; }
+        .btn-play { background: #10ac84; color: white; flex: 2; }
+        .btn-record { background: #5f27cd; color: white; flex: 1; }
+        .btn-record.recording { background: #ff4757; animation: blink 1s infinite; }
+        .btn-save { background: #2d3436; color: white; flex: 1; }
+        .btn-clear { background: #ee5253; color: white; flex: 1; }
+
+        @keyframes blink { 50% { opacity: 0.5; } }
+        .confetti-container { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
+    </style>
+</head>
+<body>
+
+    <div class="app-container">
+        <header>
+            <h1>مدرستي الصغيرة</h1>
+            <p>الحرف: <strong id="currentLetterName">أ</strong></p>
+        </header>
+
+        <div class="main-display">
+            <div class="canvas-area">
+                <canvas id="paintCanvas" width="300" height="380"></canvas>
+                <div id="letterText" class="letter-bg">أ</div>
+                <div id="diacriticIcon" class="diacritic-overlay"></div>
+                <div class="word-box" onclick="speakWord()">
+                    <span id="wordEmoji" class="word-emoji">🦁</span>
+                    <span id="wordText" class="word-text">أَسَد</span>
+                </div>
+            </div>
+            <div id="confetti-container" class="confetti-container"></div>
+        </div>
+
+        <div class="diacritics-bar">
+            <button class="btn-dia" onclick="setDiacritic('fatha')">ــَـ</button>
+            <button class="btn-dia" onclick="setDiacritic('damma')">ــُـ</button>
+            <button class="btn-dia" onclick="setDiacritic('kasra')">ــِـ</button>
+            <button class="btn-dia" onclick="setDiacritic('none')">🚫</button>
+        </div>
+
+        <div class="controls">
+            <div class="nav-buttons">
+                <button class="btn-nav" onclick="prevLetter()">◀ السابق</button>
+                <button class="btn-play" onclick="playMyRecording()">▶ شاهد خطي</button>
+                <button class="btn-nav" onclick="nextLetter()">التالي ▶</button>
+            </div>
+            <div class="action-buttons">
+                <button id="recordBtn" class="btn-record" onclick="toggleRecord()">🔴 تسجيل</button>
+                <button class="btn-save" onclick="saveRecordings()">💾 حفظ</button>
+                <button class="btn-clear" onclick="clearCanvas()">🧹 مسح</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('paintCanvas');
+        const ctx = canvas.getContext('2d');
+        const letterDisplay = document.getElementById('letterText');
+        const wordTxt = document.getElementById('wordText');
+        const wordEmj = document.getElementById('wordEmoji');
+        const diaDisplay = document.getElementById('diacriticIcon');
+        const recordBtn = document.getElementById('recordBtn');
+
+        let isDrawing = false, isRecording = false, currentIdx = 0;
+        let currentDiacritic = 'none';
+
+        const alphabet = ["أ", "ب", "ت", "ث", "ج", "ح", "خ", "د", "ذ", "ر", "ز", "س", "ش", "ص", "ض", "ط", "ظ", "ع", "غ", "ف", "ق", "ك", "ل", "م", "ن", "هـ", "و", "ي"];
+        const diaMap = { fatha: "َ", damma: "ُ", kasra: "ِ", none: "" };
+
+        const wordsData = {
+            "أ": { w: "أَسَد", e: "🦁" }, "ب": { w: "بَطَّة", e: "🦆" }, "ت": { w: "تُفَّاح", e: "🍎" },
+            "ث": { w: "ثَعْلَب", e: "🦊" }, "ج": { w: "جَمَل", e: "🐪" }, "ح": { w: "حِصَان", e: "🐎" },
+            "خ": { w: "خَرُوف", e: "🐏" }, "د": { w: "دُبّ", e: "🐻" }, "ذ": { w: "ذِئْب", e: "🐺" },
+            "ر": { w: "رُمَّان", e: "🍎" }, "ز": { w: "زَرَافَة", e: "🦒" }, "س": { w: "سَمَكَة", e: "🐟" },
+            "ش": { w: "شَمْس", e: "☀️" }, "ص": { w: "صَقْر", e: "🦅" }, "ض": { w: "ضِفْدَع", e: "🐸" },
+            "ط": { w: "طَائِرَة", e: "✈️" }, "ظ": { w: "ظَرْف", e: "✉️" }, "ع": { w: "عَيْن", e: "👁️" },
+            "غ": { w: "غَزَال", e: "🦌" }, "ف": { w: "فِيل", e: "🐘" }, "ق": { w: "قَلَم", e: "✏️" },
+            "ك": { w: "كَلْب", e: "🐕" }, "ل": { w: "لَيْمُون", e: "🍋" }, "م": { w: "مَوْز", e: "🍌" },
+            "ن": { w: "نَحْلَة", e: "🐝" }, "هـ": { w: "هُدْهُد", e: "🐦" }, "و": { w: "وَرْدَة", e: "🌹" },
+            "ي": { w: "يَد", e: "✋" }
+        };
+
+        let recordings = JSON.parse(localStorage.getItem('letterRecordings')) || {};
+
+        ctx.lineWidth = 12; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#2d3436';
+
+        function getPos(e) {
+            const rect = canvas.getBoundingClientRect();
+            const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+            const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+            return { x: clientX - rect.left, y: clientY - rect.top };
+        }
+
+        function start(e) {
+            isDrawing = true; const pos = getPos(e);
+            if (isRecording) {
+                const key = `${currentIdx}-${currentDiacritic}`;
+                if (!recordings[key]) recordings[key] = [];
+                recordings[key].push({ x: pos.x, y: pos.y, type: 'start', time: Date.now() });
+            }
+            ctx.beginPath(); ctx.moveTo(pos.x, pos.y);
+        }
+
+        function draw(e) {
+            if (!isDrawing) return;
+            const pos = getPos(e);
+            ctx.lineTo(pos.x, pos.y); ctx.stroke();
+            if (isRecording) {
+                recordings[`${currentIdx}-${currentDiacritic}`].push({ x: pos.x, y: pos.y, type: 'move', time: Date.now() });
+            }
+        }
+
+        canvas.addEventListener('mousedown', start);
+        canvas.addEventListener('mousemove', draw);
+        window.addEventListener('mouseup', () => isDrawing = false);
+        canvas.addEventListener('touchstart', (e) => { e.preventDefault(); start(e); }, {passive: false});
+        canvas.addEventListener('touchmove', (e) => { e.preventDefault(); draw(e); }, {passive: false});
+
+        function setDiacritic(type) {
+            currentDiacritic = type;
+            diaDisplay.innerText = diaMap[type];
+            diaDisplay.style.top = (type === 'kasra') ? "240px" : "30px";
+            speakLetter();
+        }
+
+        function toggleRecord() {
+            isRecording = !isRecording;
+            if (isRecording) {
+                recordings[`${currentIdx}-${currentDiacritic}`] = [];
+                clearCanvas(); recordBtn.innerText = "🛑 توقف"; recordBtn.classList.add('recording');
+            } else {
+                recordBtn.innerText = "🔴 تسجيل"; recordBtn.classList.remove('recording');
+            }
+        }
+
+        function saveRecordings() {
+            localStorage.setItem('letterRecordings', JSON.stringify(recordings));
+            alert("تم حفظ التسجيلات بنجاح! ✅");
+        }
+
+        async function playMyRecording() {
+            const rec = recordings[`${currentIdx}-${currentDiacritic}`];
+            if (!rec) return alert("سجل الحرف أولاً!");
+            clearCanvas(); ctx.strokeStyle = '#10ac84';
+            for (let i = 0; i < rec.length; i++) {
+                const p = rec[i];
+                if (p.type === 'start') { ctx.beginPath(); ctx.moveTo(p.x, p.y); }
+                else { ctx.lineTo(p.x, p.y); ctx.stroke(); }
+                if (i < rec.length - 1) await new Promise(r => setTimeout(r, Math.min(rec[i+1].time - p.time, 50)));
+            }
+            speakLetter();
+        }
+
+        function updateUI() {
+            const char = alphabet[currentIdx];
+            letterDisplay.innerText = char;
+            document.getElementById('currentLetterName').innerText = char;
+            wordTxt.innerText = wordsData[char].w;
+            wordEmj.innerText = wordsData[char].e;
+            clearCanvas();
+        }
+
+        function nextLetter() { currentIdx = (currentIdx + 1) % alphabet.length; updateUI(); }
+        function prevLetter() { currentIdx = (currentIdx - 1 + alphabet.length) % alphabet.length; updateUI(); }
+        function clearCanvas() { ctx.clearRect(0, 0, canvas.width, canvas.height); ctx.strokeStyle = '#2d3436'; }
+
+        function speakLetter() {
+            window.speechSynthesis.cancel();
+            const m = new SpeechSynthesisUtterance(alphabet[currentIdx] + diaMap[currentDiacritic]);
+            m.lang = 'ar-SA'; window.speechSynthesis.speak(m);
+        }
+
+        function speakWord() {
+            window.speechSynthesis.cancel();
+            const m = new SpeechSynthesisUtterance(wordsData[alphabet[currentIdx]].w);
+            m.lang = 'ar-SA'; window.speechSynthesis.speak(m);
+        }
+
+        updateUI();
+    </script>
+</body>
+</html>
